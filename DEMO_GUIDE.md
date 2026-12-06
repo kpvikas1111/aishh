@@ -109,19 +109,19 @@ PythonAnywhere provides a persistent filesystem on its free tier, which works we
 1. Create a free account at [pythonanywhere.com](https://www.pythonanywhere.com).
 2. Open a **Bash console** and clone your GitHub repo:
    ```bash
-   git clone https://github.com/sharvesh1406/cca.git
-   cd cca
+   git clone https://github.com/kpvikas1111/CCA.git
+   cd CCA
    python3 -m venv .venv
    source .venv/bin/activate
    pip install -r requirements.txt
    python init_db.py --ensure
    ```
 3. Go to the **Web** tab → **Add a new web app** → **Manual configuration** → Python 3.12.
-4. Set the **Virtualenv** path to `/home/<username>/cca/.venv`.
+4. Set the **Virtualenv** path to `/home/<username>/CCA/.venv`.
 5. Edit the **WSGI configuration file** to point to your project:
    ```python
    import os, sys
-   path = "/home/<username>/cca"
+   path = "/home/<username>/CCA"
    if path not in sys.path:
        sys.path.insert(0, path)
    os.environ["SECRET_KEY"] = "change-this-to-a-random-secret"
