@@ -1,0 +1,24 @@
+# Render blueprint: a web service plus a persistent disk for database.db.
+# A disk requires a paid instance type (Starter or higher); Render's free
+# web services have an ephemeral filesystem, so the database would reset.
+services:
+  - type: web
+    name: seatsync
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: bash start.sh
+    healthCheckPath: /login
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.6"
+      - key: CCA_DB
+        value: /var/data/database.db
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SQL_LOG_STDOUT
+        value: "1"
+    disk:
+      name: seatsync-data
+      mountPath: /var/data
+      sizeGB: 1

@@ -1,0 +1,13 @@
+services:
+  seatsync:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      SECRET_KEY: change-me-before-sharing
+      SQL_LOG_STDOUT: "1"
+    volumes:
+      - seatsync-data:/data
+
+volumes:
+  seatsync-data:

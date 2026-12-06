@@ -4,6 +4,7 @@
 Usage:
     python init_db.py            # create database.db (fails if it exists)
     python init_db.py --reset    # delete + recreate database.db
+    python init_db.py --ensure   # create only if missing (safe on every boot)
     CCA_DB=/tmp/test.db python init_db.py --reset
 """
 
@@ -48,6 +49,37 @@ def generate_seats(db, event_id, rows=5, seats_per_row=6):
             )
             created += 1
     return created
+
+
+REQUIRED_TABLES = (
+    "Users",
+    "Venues",
+    "Events",
+    "Seats",
+    "Bookings",
+    "Booking_Details",
+    "Audit_Log",
+)
+
+
+def database_is_ready(path):
+    """True when ``path`` exists and contains every table SeatSync needs."""
+    if not os.path.exists(path):
+        return False
+    try:
+        db = sqlite3.connect(path)
+        try:
+            names = {
+                row[0]
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return False
+    return all(table in names for table in REQUIRED_TABLES)
 
 
 def init_database(path=DEFAULT_DB, reset=False):
@@ -111,8 +143,17 @@ def init_database(path=DEFAULT_DB, reset=False):
 def main():
     parser = argparse.ArgumentParser(description="Create and seed the SeatSync database.")
     parser.add_argument("--reset", action="store_true", help="Delete an existing database.db first")
+    parser.add_argument(
+        "--ensure",
+        action="store_true",
+        help="Create the database only when it is missing (safe to run on every boot)",
+    )
     parser.add_argument("--db", default=DEFAULT_DB, help="Path to the SQLite database file")
     args = parser.parse_args()
+
+    if args.ensure and database_is_ready(args.db):
+        print("✓ Database already initialised:", os.path.abspath(args.db))
+        return 0
 
     try:
         summary = init_database(args.db, reset=args.reset)

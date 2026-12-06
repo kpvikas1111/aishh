@@ -13,6 +13,7 @@ import math
 import os
 import re
 import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import wraps
@@ -334,6 +335,12 @@ def audit_page():
 @page_login_required
 def sql_log_page():
     return render_template("sql_log.html", page_title="SQL query log")
+
+
+@app.get("/database")
+@page_login_required
+def database_page():
+    return render_template("database.html", page_title="Database explorer")
 
 
 @app.get("/admin")
@@ -1038,6 +1045,161 @@ def api_sql_log():
         enabled=sql_log.enabled(),
         log_file=sql_log.log_path(),
         server_time=datetime.now(timezone.utc).isoformat(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Database explorer API
+# ---------------------------------------------------------------------------
+
+DB_TABLES = {
+    "Users": {"label": "Users", "order": "user_id", "hidden": ("password_hash",)},
+    "Venues": {"label": "Venues", "order": "venue_id"},
+    "Events": {"label": "Events", "order": "event_id"},
+    "Seats": {
+        "label": "Seats",
+        "order": "event_id, row_label, CAST(SUBSTR(seat_number, 2) AS INTEGER)",
+    },
+    "Bookings": {"label": "Bookings", "order": "booking_id DESC"},
+    "Booking_Details": {"label": "Booking details", "order": "detail_id"},
+    "Audit_Log": {"label": "Audit log", "order": "log_id DESC"},
+}
+
+
+def _json_value(value):
+    if isinstance(value, bytes):
+        return f"<{len(value)} bytes>"
+    return value
+
+
+def _trigger_rows(db):
+    return [
+        {"name": row["name"], "table": row["tbl_name"], "sql": row["sql"]}
+        for row in db.execute(
+            """SELECT name, tbl_name, sql
+                 FROM sqlite_master
+                WHERE type = 'trigger'
+                ORDER BY name"""
+        )
+    ]
+
+
+@app.get("/api/database/overview")
+@login_required_api
+def api_database_overview():
+    db = get_db()
+    tables = []
+    total_rows = 0
+    for name, meta in DB_TABLES.items():
+        count = db.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0]
+        total_rows += count
+        tables.append({"name": name, "label": meta["label"], "rows": count})
+
+    size = os.path.getsize(DATABASE) if os.path.exists(DATABASE) else 0
+    return jsonify(
+        database=os.path.basename(DATABASE),
+        size_bytes=size,
+        tables=tables,
+        total_rows=total_rows,
+        triggers=_trigger_rows(db),
+        sqlite_version=sqlite3.sqlite_version,
+        server_time=datetime.now(timezone.utc).isoformat(),
+    )
+
+
+@app.get("/api/database/table/<table>")
+@login_required_api
+def api_database_table(table):
+    meta = DB_TABLES.get(table)
+    if meta is None:
+        raise ApiError("Unknown table", 404)
+
+    db = get_db()
+    hidden = set(meta.get("hidden", ()))
+    column_rows = db.execute(f'PRAGMA table_info("{table}")').fetchall()
+    columns = [
+        {
+            "name": row["name"],
+            "type": row["type"] or "TEXT",
+            "primary_key": bool(row["pk"]),
+        }
+        for row in column_rows
+        if row["name"] not in hidden
+    ]
+    if not columns:
+        raise ApiError("Table has no readable columns", 400)
+
+    limit = request.args.get("limit", default=50, type=int) or 50
+    limit = min(max(limit, 10), 200)
+    offset = request.args.get("offset", default=0, type=int) or 0
+    offset = max(offset, 0)
+
+    total = db.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+    column_sql = ", ".join(f'"{column["name"]}"' for column in columns)
+    rows = db.execute(
+        f'SELECT {column_sql} FROM "{table}" ORDER BY {meta["order"]} LIMIT ? OFFSET ?',
+        (limit, offset),
+    ).fetchall()
+
+    return jsonify(
+        table=table,
+        label=meta["label"],
+        columns=columns,
+        rows=[
+            [_json_value(row[column["name"]]) for column in columns] for row in rows
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@app.post("/api/database/query")
+@login_required_api
+def api_database_query():
+    data = request.get_json(silent=True) or {}
+    sql = str(data.get("sql", "")).strip()
+    if not sql:
+        raise ApiError("Enter a SELECT query to run", 400)
+    if len(sql) > 5000:
+        raise ApiError("Query is too long", 400)
+    if not re.match(r"(?is)^(select|with)\b", sql):
+        raise ApiError("Only read-only SELECT and WITH queries are allowed", 400)
+    if re.search(r"(?i)\bpassword_hash\b", sql):
+        raise ApiError("password_hash is not exposed by the explorer", 400)
+
+    # A separate, read-only connection keeps the demo safe: even a crafted
+    # query cannot modify the database, and a slow query is interrupted.
+    connection = sqlite3.connect(DATABASE, timeout=5)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA query_only = ON")
+    connection.execute("PRAGMA busy_timeout = 5000")
+    deadline = time.monotonic() + 3.0
+    connection.set_progress_handler(
+        lambda: 1 if time.monotonic() > deadline else 0, 10000
+    )
+    connection = sql_log.wrap(connection)
+
+    try:
+        started = time.perf_counter()
+        try:
+            cursor = connection.execute(sql)
+            columns = [item[0] for item in cursor.description or ()]
+            fetched = cursor.fetchmany(201)
+        except sqlite3.Error as error:
+            raise ApiError(f"SQL error: {error}", 400)
+        duration = round((time.perf_counter() - started) * 1000, 2)
+    finally:
+        connection.close()
+
+    truncated = len(fetched) > 200
+    rows = [[_json_value(value) for value in row] for row in fetched[:200]]
+    return jsonify(
+        columns=columns,
+        rows=rows,
+        row_count=len(rows),
+        truncated=truncated,
+        duration_ms=duration,
     )
 
 

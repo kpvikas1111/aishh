@@ -62,6 +62,7 @@
         <a href="/" class="nav-link {{ 'nav-active' if request.endpoint in ['dashboard_page', 'event_page'] else '' }}">Dashboard</a>
         <a href="/bookings" class="nav-link {{ 'nav-active' if request.endpoint == 'bookings_page' else '' }}">My bookings</a>
         <a href="/audit" class="nav-link {{ 'nav-active' if request.endpoint == 'audit_page' else '' }}">Live activity</a>
+        <a href="/database" class="nav-link {{ 'nav-active' if request.endpoint == 'database_page' else '' }}">Database</a>
         <a href="/sql-log" class="nav-link {{ 'nav-active' if request.endpoint == 'sql_log_page' else '' }}">SQL log</a>
         {% if current_user.role == 'admin' %}
         <a href="/admin" class="nav-link {{ 'nav-active' if request.endpoint == 'admin_page' else '' }}">Admin</a>
@@ -96,6 +97,7 @@
         <a href="/" class="mobile-link">Dashboard</a>
         <a href="/bookings" class="mobile-link">My bookings</a>
         <a href="/audit" class="mobile-link">Live activity</a>
+        <a href="/database" class="mobile-link">Database explorer</a>
         <a href="/sql-log" class="mobile-link">SQL query log</a>
         {% if current_user.role == 'admin' %}
         <a href="/admin" class="mobile-link">Admin console</a>

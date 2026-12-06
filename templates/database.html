@@ -1,0 +1,160 @@
+{% extends 'base.html' %}
+
+{% block title %}Database explorer · SeatSync{% endblock %}
+
+{% block content %}
+<div class="fade-up">
+  <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+    <div>
+      <p class="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-accent">
+        <span class="live-dot" id="dbLiveDot"></span>
+        Live SQLite file
+      </p>
+      <h1 class="mt-2 font-display text-[34px] font-semibold leading-none tracking-tight sm:text-[42px]">Database explorer</h1>
+      <p class="mt-3 max-w-2xl text-sm leading-relaxed text-ink/55">
+        This is the real <code class="code-inline">database.db</code> the website uses — no mock data.
+        Click any table to see its rows, or use the one-click queries below to show exactly what the
+        booking flow wrote.
+      </p>
+    </div>
+    <div class="flex items-center gap-2">
+      <p id="dbLastSync" class="text-[11px] tabular-nums text-ink/40">Connecting…</p>
+      <button type="button" id="dbRefreshBtn" class="btn-secondary btn-sm">
+        <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Refresh
+      </button>
+    </div>
+  </div>
+
+  <div class="mt-7 grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+    <div class="min-w-0 rounded-2xl border border-black/[0.07] bg-white/70 px-4 py-3.5">
+      <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink/40">Database</p>
+      <p id="dbStatFile" class="mt-1 truncate font-mono text-[13px] font-semibold text-ink/70">—</p>
+      <p id="dbStatSize" class="mt-0.5 text-[10.5px] text-ink/40">—</p>
+    </div>
+    <div class="rounded-2xl border border-black/[0.07] bg-white/70 px-4 py-3.5">
+      <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink/40">Total rows</p>
+      <p id="dbStatRows" class="mt-1 font-display text-2xl font-semibold tabular-nums">—</p>
+      <p class="mt-0.5 text-[10.5px] text-ink/40">across every table</p>
+    </div>
+    <div class="rounded-2xl border border-black/[0.07] bg-white/70 px-4 py-3.5">
+      <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink/40">Tables</p>
+      <p id="dbStatTables" class="mt-1 font-display text-2xl font-semibold tabular-nums">—</p>
+      <p class="mt-0.5 text-[10.5px] text-ink/40">relational tables</p>
+    </div>
+    <div class="rounded-2xl border border-black/[0.07] bg-white/70 px-4 py-3.5">
+      <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink/40">Triggers</p>
+      <p id="dbStatTriggers" class="mt-1 font-display text-2xl font-semibold tabular-nums">—</p>
+      <p id="dbStatSqlite" class="mt-0.5 text-[10.5px] text-ink/40">—</p>
+    </div>
+  </div>
+
+  <div class="mt-5 grid gap-4 lg:grid-cols-[250px,minmax(0,1fr)]">
+    <aside class="min-w-0 self-start rounded-[22px] border border-black/[0.07] bg-white/70 p-4 shadow-card">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="font-display text-[14px] font-semibold">Tables</h2>
+        <span class="chip">click to view</span>
+      </div>
+      <div id="dbTableList" class="mt-3 space-y-1">
+        <div class="skeleton h-9 rounded-xl"></div>
+        <div class="skeleton h-9 rounded-xl"></div>
+        <div class="skeleton h-9 rounded-xl"></div>
+      </div>
+      <p class="mt-3 text-[11px] leading-relaxed text-ink/40">
+        Row counts update every time you press Refresh or come back to this tab.
+      </p>
+    </aside>
+
+    <section class="min-w-0 overflow-hidden rounded-[22px] border border-black/[0.07] bg-white/88 shadow-card">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] px-5 py-4 sm:px-6">
+        <div class="min-w-0">
+          <h2 id="dbTableTitle" class="truncate font-display text-[15px] font-semibold">Loading…</h2>
+          <p id="dbTableSubtitle" class="mt-0.5 text-[11px] text-ink/40">Reading from SQLite</p>
+        </div>
+        <span id="dbTableCount" class="chip">—</span>
+      </div>
+
+      <div class="overflow-x-auto nice-scroll">
+        <table class="w-full min-w-[680px] text-left text-[12.5px]">
+          <thead id="dbTableHead"></thead>
+          <tbody id="dbTableBody" class="divide-y divide-black/[0.05]"></tbody>
+        </table>
+      </div>
+
+      <div id="dbTableEmpty" class="hidden px-6 py-14 text-center">
+        <p class="font-display text-base font-semibold">No rows in this table</p>
+        <p class="mx-auto mt-1 max-w-sm text-[12px] text-ink/45">Book a seat or create an event, then refresh.</p>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] px-5 py-3 sm:px-6">
+        <p id="dbPageInfo" class="text-[11px] tabular-nums text-ink/45">—</p>
+        <div class="flex items-center gap-2">
+          <button type="button" id="dbPrevBtn" class="btn-secondary btn-sm" disabled>Previous</button>
+          <button type="button" id="dbNextBtn" class="btn-secondary btn-sm" disabled>Next</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section id="dbQuerySection" class="mt-4 overflow-hidden rounded-[22px] border border-black/[0.07] bg-white/88 shadow-card">
+    <div class="border-b border-black/[0.06] px-5 py-4 sm:px-6">
+      <h2 class="font-display text-[15px] font-semibold">Show me…</h2>
+      <p class="mt-0.5 text-[11px] text-ink/40">One click runs a read-only query and shows the exact rows.</p>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button type="button" class="btn-secondary btn-sm" data-preset="booked-seats">Booked seats</button>
+        <button type="button" class="btn-secondary btn-sm" data-preset="bookings">All bookings</button>
+        <button type="button" class="btn-secondary btn-sm" data-preset="audit">Audit trail</button>
+        <button type="button" class="btn-secondary btn-sm" data-preset="availability">Event availability</button>
+      </div>
+    </div>
+
+    <div class="flex items-center justify-between gap-2 border-b border-black/[0.06] px-5 py-2.5 sm:px-6">
+      <p id="dbQueryStatus" class="text-[11px] tabular-nums text-ink/45">Choose a shortcut above.</p>
+      <button type="button" id="dbQueryClearBtn" class="btn-ghost btn-sm">Clear</button>
+    </div>
+
+    <div class="overflow-x-auto nice-scroll">
+      <table class="w-full min-w-[680px] text-left text-[12.5px]">
+        <thead id="dbQueryHead"></thead>
+        <tbody id="dbQueryBody" class="divide-y divide-black/[0.05]"></tbody>
+      </table>
+    </div>
+    <div id="dbQueryEmpty" class="px-6 py-12 text-center">
+      <p class="font-display text-base font-semibold">Pick a shortcut</p>
+      <p class="mx-auto mt-1 max-w-sm text-[12px] leading-relaxed text-ink/45">
+        “Booked seats” after a booking is the quickest way to show a trigger at work.
+      </p>
+    </div>
+
+    <details class="border-t border-black/[0.06]">
+      <summary class="cursor-pointer list-none px-5 py-3 text-[12px] font-semibold text-ink/55 hover:text-ink sm:px-6">
+        Advanced: write your own read-only query
+      </summary>
+      <div class="px-5 pb-5 sm:px-6">
+        <textarea id="dbQueryInput" class="field min-h-[110px] w-full font-mono text-[12px] leading-relaxed" spellcheck="false" aria-label="Read-only SQL query">SELECT * FROM Audit_Log ORDER BY log_id DESC LIMIT 20;</textarea>
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <p class="text-[11px] text-ink/40">Only <code class="code-inline">SELECT</code> and <code class="code-inline">WITH</code> are allowed. Results are capped at 200 rows.</p>
+          <button type="button" id="dbRunBtn" class="btn-primary btn-sm">Run query</button>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <section class="mt-4 overflow-hidden rounded-[22px] border border-black/[0.07] bg-white/88 shadow-card">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] px-5 py-4 sm:px-6">
+      <div>
+        <h2 class="font-display text-[15px] font-semibold">Triggers installed in SQLite</h2>
+        <p class="mt-0.5 text-[11px] text-ink/40">The database enforces these rules itself — even if someone edits it from the CLI.</p>
+      </div>
+      <span id="dbTriggerCount" class="chip">—</span>
+    </div>
+    <div id="dbTriggers" class="divide-y divide-black/[0.05]">
+      <div class="px-5 py-4 sm:px-6"><div class="skeleton h-4 w-52 rounded"></div></div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/database.js') }}"></script>
+{% endblock %}

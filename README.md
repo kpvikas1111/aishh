@@ -51,46 +51,129 @@ The server refuses to start if the database is missing and prints the fix.
 
 The login page has one-click fill buttons for both accounts.
 
-### Five-minute demo script
+---
+
+## Hosting the demo
+
+### ⚠️ Vercel cannot run this app correctly
+
+SeatSync is not a static site: every booking writes to a real SQLite file
+(`database.db`). Vercel runs each request in a serverless function whose
+deployment bundle is **read-only**, with only an ephemeral `/tmp` per instance.
+That means:
+
+- the bundled `database.db` cannot be written to, so booking/cancel fails; or
+- if you copy it to `/tmp`, every instance gets its own copy and everything
+  resets when the function recycles — two presenters can even see different data.
+
+The seat map, double-booking trigger, cancellation, and audit trail all need a
+**persistent disk**. Deploy to one of these instead:
+
+| Option | Cost | Why |
+| ------ | ---- | --- |
+| **Render + persistent disk** | Starter plan | `render.yaml` is included; push and click **New → Blueprint** |
+| **Docker on any VPS / Fly.io / Railway** | varies | `Dockerfile` + `docker-compose.yml` included; mount a volume at `/data` |
+| **PythonAnywhere** | free tier | Persistent filesystem, Flask + SQLite work; upload the repo and set the WSGI file |
+| **Your laptop + Cloudflare Tunnel / ngrok** | free | Simplest for a one-off demo; the presenters just open the public URL |
+
+### Render (easiest)
+
+1. Push this repository to GitHub (already done).
+2. In Render: **New → Blueprint** → select the repo → **Apply**.
+   `render.yaml` creates the web service, generates `SECRET_KEY`, mounts a 1 GB
+   disk at `/var/data`, and sets `CCA_DB=/var/data/database.db`.
+3. Open the service URL. The first boot runs `python init_db.py --ensure`, which
+   seeds the demo data only when the database is missing.
+
+> Render's **free** web services have no disk. Use the Starter plan (or Docker /
+> PythonAnywhere) so `database.db` survives restarts and redeploys.
+
+To reset the hosted demo, open the Render shell and run:
+
+```bash
+python init_db.py --reset
+```
+
+### Docker / any VPS
+
+```bash
+docker compose up --build       # http://localhost:8000
+```
+
+The named volume keeps `/data/database.db` across restarts. Change
+`SECRET_KEY` in `docker-compose.yml` before sharing the URL. The container uses
+Gunicorn with **one worker** (threads handle concurrency) so the SQL-log buffer
+stays coherent and SQLite writes stay serialised.
+
+```bash
+docker compose down             # stop
+docker compose down -v          # stop and wipe the demo database
+```
+
+### Showing the database to non-technical presenters
+
+The **Database** page in the nav is built for exactly this. No CLI, no terminal:
+
+- live row counts and file size for `database.db`;
+- click any of the seven tables to browse its real rows (passwords are hidden);
+- **Booked seats**, **All bookings**, **Audit trail**, and **Event availability**
+  one-click queries show the rows a booking just created;
+- expandable list of the six SQLite triggers, read from `sqlite_master`;
+- read-only by design, so a presenter cannot break the demo.
+
+The **SQL log** page remains available for the technical part of the demo.
+
+---
+
+## Five-minute demo script
 
 Run `python init_db.py --reset` first so counts start clean (2 users, 2 venues,
 4 events, 104 free seats, 0 bookings, 0 audit rows).
 
-1. **Login as the user** — open `http://127.0.0.1:5000`, click the
-   `user@example.com` fill button, sign in. Point out the dashboard numbers come
-   from `GET /api/events`, not from static markup.
-2. **Live DB proof** — leave the dashboard open. In a terminal run
+1. **Login as the user** — open the service URL, click the `user@example.com`
+   fill button, sign in. The dashboard numbers come from `GET /api/events`, not
+   from static markup.
+2. **Show the real database** — open **Database** in the nav. Click **Bookings**
+   (empty), **Seats**, and expand a trigger. This is the same SQLite file the
+   website is using; no mock data anywhere.
+3. **Live DB proof (optional)** — on a local/laptop run, leave the dashboard open
+   and run
    `sqlite3 database.db "UPDATE Events SET title='Edited live in SQLite' WHERE event_id=1;"`.
-   The first card updates on the next 5-second poll. (Reseed afterwards, or edit
-   it back.)
-3. **Search** — type `comedy` or `mumbai`; the grid narrows without a reload.
-4. **Smart allocation** — open an event, set quantity to 3, press
+   The first card updates on the next 5-second poll. On a hosted demo without a
+   shell, skip this step or use the **Database → Advanced query** box to read the
+   current rows instead.
+4. **Search** — type `comedy` or `mumbai`; the grid narrows without a reload.
+5. **Smart allocation** — open an event, set quantity to 3, press
    **Smart auto-allocate**. It selects the first contiguous run in the
    front-most row. Book it; the success dialog shows seats + server-computed
    total.
-5. **Seat map truth** — refresh the page: the chosen seats are now booked
+6. **See what the booking wrote** — open **Database → Booked seats** and
+   **All bookings**. The seats are `booked`, the booking row exists, and the
+   dashboard count has dropped. This is the cleanest proof for a non-technical
+   audience: a click, then rows.
+7. **Seat map truth** — refresh the page: the chosen seats are now booked
    (trigger 2 flipped them). In a second browser (or incognito) the same seats
    are unavailable, and booking them manually returns *“Seat is already
    occupied”* from trigger 1.
-6. **Cancel + triggers** — go to **My bookings**, cancel the booking. Seats
+8. **Cancel + triggers** — go to **My bookings**, cancel the booking. Seats
    return to available and the event flips back from `Sold Out` if it had sold
    out.
-7. **Audit trail** — open **Live activity**: the booking/cancel rows were
+9. **Audit trail** — open **Live activity**: the booking/cancel rows were
    written by triggers 5 and 6 with actor, table, record, details, and timestamp.
-8. **SQL trace** — open **SQL log**, pause it, then create one more booking in
-   another tab and resume. Walk through `BEGIN IMMEDIATE` → `INSERT Bookings` →
-   `INSERT Booking_Details` → `COMMIT`, with parameters and timings, then expand
-   the trigger definitions panel and open **Live activity** to show what those
-   triggers changed. `tail -f sql.log` shows the same lines on disk.
-9. **Admin console** — log out, sign in as `admin@example.com`. Create an event
-   (pick a venue, rows, seats-per-row); the seat layout is generated in the same
-   transaction. Edit the title, then try to delete an event that has a booking:
-   the attempt is blocked with a readable 409 by `ON DELETE RESTRICT`.
-10. **Mobile** — narrow the browser to ~500 px: nav collapses to a menu, cards
+10. **SQL trace** — open **SQL log**, pause it, then create one more booking in
+    another tab and resume. Walk through `BEGIN IMMEDIATE` → `INSERT Bookings` →
+    `INSERT Booking_Details` → `COMMIT`, with parameters and timings, then expand
+    the trigger definitions panel and open **Live activity** to show what those
+    triggers changed. `tail -f sql.log` shows the same lines on disk.
+11. **Admin console** — log out, sign in as `admin@example.com`. Create an event
+    (pick a venue, rows, seats-per-row); the seat layout is generated in the same
+    transaction. Edit the title, then try to delete an event that has a booking:
+    the attempt is blocked with a readable 409 by `ON DELETE RESTRICT`.
+12. **Mobile** — narrow the browser to ~500 px: nav collapses to a menu, cards
     stack, the seat map and admin table scroll inside their own containers, and
     the page itself never scrolls sideways.
 
-Finish by running `python smoke_test.py` to show all 45 checks green, then
+Finish by running `python smoke_test.py` to show all 48 checks green, then
 `python init_db.py --reset` to leave the project in seed state.
 
 ---
@@ -116,6 +199,10 @@ Finish by running `python smoke_test.py` to show all 45 checks green, then
   `sql.log`, and to a live `/sql-log` page. API queries and transaction control
   (`BEGIN IMMEDIATE` / `COMMIT`) are all visible, and the page lists the six
   installed trigger definitions.
+- **Database explorer** — a read-only, presenter-friendly view of `database.db`:
+  browse every table, see live row counts and file size, run one-click queries
+  (“Booked seats”, “Audit trail”, “Event availability”), and expand the six
+  triggers. Passwords are never returned.
 - **Admin console** — create, edit, and delete events. Seat layout is generated
   with the event in the same transaction. Deleting an event referenced by a
   booking is blocked by `ON DELETE RESTRICT` and surfaced as a readable 409.
@@ -129,9 +216,13 @@ cca/
 ├── app.py               # Flask pages + REST API + transaction helpers
 ├── init_db.py           # schema creation, seed users/venues/events/seats
 ├── schema.sql           # tables, constraints, indexes, 6 triggers
-├── sql_log.py           # SQLite trace callback → memory + sql.log + terminal
+├── sql_log.py           # connection wrapper → memory + sql.log + terminal
 ├── database.db          # generated SQLite database (seed state)
 ├── smoke_test.py        # end-to-end API/trigger test suite
+├── start.sh             # production entrypoint: init + Gunicorn
+├── Dockerfile           # container image (persistent volume at /data)
+├── docker-compose.yml   # local container run with a named volume
+├── render.yaml          # Render blueprint with a persistent disk
 ├── requirements.txt
 ├── README.md
 ├── templates/
@@ -142,6 +233,7 @@ cca/
 │   ├── event.html
 │   ├── bookings.html
 │   ├── audit.html
+│   ├── database.html    # read-only database explorer
 │   ├── sql_log.html
 │   ├── admin.html
 │   ├── 404.html
@@ -156,6 +248,7 @@ cca/
         ├── bookings.js
         ├── admin.js
         ├── audit.js
+        ├── database.js  # table browser, presets, trigger viewer
         └── sql_log.js
 ```
 
@@ -205,11 +298,11 @@ authority: even a raw `sqlite3` duplicate insert is rejected by the trigger.
 
 ## API reference
 
-Page routes (`/`, `/events/<id>`, `/bookings`, `/audit`, `/sql-log`, `/admin`)
-require a session and redirect to `/login`; `/admin` additionally requires the
-`admin` role. Read APIs for events, seats, and venues are public so availability
-can be verified without an account; booking, audit, and SQL-log APIs require
-login; event writes require admin.
+Page routes (`/`, `/events/<id>`, `/bookings`, `/audit`, `/database`,
+`/sql-log`, `/admin`) require a session and redirect to `/login`; `/admin`
+additionally requires the `admin` role. Read APIs for events, seats, and venues
+are public so availability can be verified without an account; booking, audit,
+database, and SQL-log APIs require login; event writes require admin.
 
 ### Auth
 
@@ -242,6 +335,9 @@ login; event writes require admin.
 | POST | `/api/bookings/<id>/cancel` | Cancels, triggers seat release, returns released seats |
 | GET | `/api/audit-logs?limit=` | `{logs, stats, server_time}`; stats include revenue, occupancy, top event |
 | GET | `/api/sql-log?since=` | `{entries, triggers, total, buffer_size, enabled, log_file}`; newest application SQL plus trigger definitions |
+| GET | `/api/database/overview` | `{database, size_bytes, tables, total_rows, triggers, sqlite_version}` |
+| GET | `/api/database/table/<table>?limit=&offset=` | Columns (PK flagged, password hash hidden) + paginated rows; whitelisted tables only |
+| POST | `/api/database/query` | `{sql}` — read-only `SELECT`/`WITH` on a separate `PRAGMA query_only` connection, 200-row cap, 3-second limit |
 
 All multi-step writes use an explicit transaction:
 
@@ -259,7 +355,13 @@ loading tables into Python.
 
 ## Prove the database is the source of truth
 
-With the server running, open the dashboard, then in another terminal:
+**No terminal needed:** open **Database** in the nav. Every table, row, and
+trigger shown there is read live from `database.db`. Use **Booked seats**,
+**All bookings**, and **Audit trail** after a booking to show exactly what the
+application wrote.
+
+For the CLI version, with the server running, open the dashboard, then in
+another terminal:
 
 ```bash
 sqlite3 database.db "UPDATE Events SET title = 'Edited in CLI' WHERE event_id = 1;"
@@ -389,9 +491,9 @@ sqlite3 database.db "SELECT action, table_name, record_id, details FROM Audit_Lo
 | -------- | ------- | ------- |
 | `CCA_DB` | `./database.db` | Database path (used by `app.py`, `init_db.py`, tests) |
 | `SECRET_KEY` | dev placeholder | Flask session signing key — set this in production |
-| `PORT` | `5000` | Server port |
+| `PORT` | `5000` (`app.py`), `8000` (`start.sh`) | Server port |
 | `FLASK_DEBUG` | `1` | Set `0` to disable the reloader/debugger |
-| `SQL_LOG` | `1` | `0` disables the SQLite trace callback entirely |
+| `SQL_LOG` | `1` | `0` disables statement logging entirely |
 | `SQL_LOG_FILE` | `./sql.log` | Where the SQL trace is appended (2 MB rotation → `sql.log.1`) |
 | `SQL_LOG_STDOUT` | `1` | `0` stops echoing statements to the terminal |
 | `SQL_LOG_BUFFER` | `400` | Statements kept in memory for the `/sql-log` page |
