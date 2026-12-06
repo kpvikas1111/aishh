@@ -1,0 +1,149 @@
+{% extends 'base.html' %}
+
+{% block title %}Seat map · SeatSync{% endblock %}
+
+{% block content %}
+<div id="eventPage" data-event-id="{{ event_id }}" class="fade-up">
+  <a href="/" class="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ink/45 transition hover:text-ink">
+    <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Back to events
+  </a>
+
+  <div id="eventHeader" class="mt-5">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div class="min-w-0">
+        <div class="skeleton h-5 w-24"></div>
+        <div class="skeleton mt-3 h-10 w-2/3"></div>
+        <div class="skeleton mt-2 h-4 w-1/2"></div>
+      </div>
+      <div class="skeleton h-11 w-32"></div>
+    </div>
+  </div>
+
+  <div id="eventNotFound" class="mt-8 hidden rounded-[22px] border border-rose-200 bg-rose-50 p-8 text-center">
+    <h2 class="font-display text-xl font-semibold text-rose-900">Event not found</h2>
+    <p class="mt-1.5 text-sm text-rose-700/70">It may have been deleted from the database.</p>
+    <a href="/" class="btn-secondary btn-sm mt-5">Browse events</a>
+  </div>
+
+  <div id="eventLayout" class="mt-7 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_346px]">
+    <section class="rounded-[22px] border border-black/[0.07] bg-white/85 p-4 shadow-card sm:p-6 lg:p-7">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="font-display text-lg font-semibold tracking-tight">Choose your seats</h2>
+          <p class="mt-0.5 text-[12px] text-ink/45">Click a free seat. Blue means it is in your selection.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-[10.5px] font-medium text-ink/50">
+          <span class="inline-flex items-center gap-1.5"><span class="legend-dot legend-available"></span>Available</span>
+          <span class="inline-flex items-center gap-1.5"><span class="legend-dot legend-selected"></span>Selected</span>
+          <span class="inline-flex items-center gap-1.5"><span class="legend-dot legend-booked"></span>Booked</span>
+          <span class="inline-flex items-center gap-1.5"><span class="legend-dot legend-reserved"></span>Reserved</span>
+        </div>
+      </div>
+
+      <div id="eventNotice" class="mt-4 hidden items-start gap-2.5 rounded-xl border px-3.5 py-3 text-[12.5px]" role="status"></div>
+
+      <div id="seatMapLoading" class="mt-6 space-y-3">
+        <div class="skeleton mx-auto h-8 w-2/5"></div>
+        {% for _ in range(5) %}
+        <div class="flex justify-center gap-1.5">
+          {% for _ in range(6) %}
+          <div class="skeleton h-9 w-9 rounded-lg"></div>
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </div>
+
+      <div id="seatMapWrap" class="mt-6 hidden overflow-x-auto pb-1 nice-scroll">
+        <div class="mx-auto min-w-[300px] max-w-[520px]">
+          <div class="stage-bar">Stage</div>
+          <div id="seatMap" class="seat-map mt-6"></div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="rounded-[22px] border border-black/[0.07] bg-white/90 p-5 shadow-card lg:sticky lg:top-24">
+      <div id="bookingFormArea">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="text-[10.5px] font-bold uppercase tracking-[0.16em] text-accent">Your selection</p>
+            <h2 class="mt-1 font-display text-xl font-semibold tracking-tight">Reserve seats</h2>
+          </div>
+          <span class="chip" id="selectedCount">0 seats</span>
+        </div>
+
+        <div id="selectedSeatsList" class="mt-4 min-h-[46px]">
+          <p class="rounded-xl border border-dashed border-black/10 bg-black/[0.015] px-3 py-2.5 text-[12px] text-ink/40">
+            No seats selected yet. Pick seats on the map or use smart allocation.
+          </p>
+        </div>
+
+        <button type="button" id="clearSelectionBtn" class="mt-2 hidden text-[11.5px] font-semibold text-accent hover:underline">
+          Clear selection
+        </button>
+
+        <div class="divider-dashed my-4"></div>
+
+        <div class="flex items-end justify-between">
+          <div>
+            <p class="text-[10.5px] font-bold uppercase tracking-[0.14em] text-ink/40">Estimated total</p>
+            <p id="bookingTotal" class="mt-0.5 font-display text-2xl font-semibold tabular-nums">₹0</p>
+          </div>
+          <p class="text-[11px] text-ink/40"><span id="unitPrice">—</span> / seat</p>
+        </div>
+
+        <div class="mt-4 rounded-xl border border-black/[0.07] bg-black/[0.015] p-3">
+          <label class="field-label" for="autoCount">Smart auto-allocate</label>
+          <div class="flex gap-2">
+            <input id="autoCount" type="number" min="1" max="10" value="2" class="field w-20 text-center" aria-label="Number of seats to auto-allocate">
+            <button type="button" id="autoAllocateBtn" class="btn-secondary flex-1 px-3 text-[12.5px]">
+              <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 4.6L18 9.5l-4.2 1.9L12 16l-1.8-4.6L6 9.5l4.2-1.9L12 3Z" stroke-linejoin="round"/><path d="M18 15.5 19 18l2.5 1-2.5 1-1 2.5-1-2.5L14.5 19l2.5-1 1-2.5Z" stroke-linejoin="round"/></svg>
+              Find best block
+            </button>
+          </div>
+          <p class="mt-2 text-[10.5px] leading-relaxed text-ink/40">
+            Picks the first contiguous run in the front-most row with enough seats.
+          </p>
+        </div>
+
+        <button type="button" id="confirmBookingBtn" class="btn-primary mt-4 w-full py-3" disabled>
+          <span>Confirm booking</span>
+          <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+
+        <p class="mt-3 flex items-start gap-2 text-[10.5px] leading-relaxed text-ink/40">
+          <svg viewBox="0 0 24 24" class="mt-0.5 h-3.5 w-3.5 flex-none" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 4 7v5c0 5 3.4 8.2 8 9 4.6-.8 8-4 8-9V7l-8-4Z" stroke-linejoin="round"/></svg>
+          Seat locking, event sold-out status and the audit trail are enforced by SQLite triggers at commit time.
+        </p>
+      </div>
+
+      <div id="bookingSuccess" class="hidden">
+        <div class="text-center">
+          <span class="stamp mx-auto">
+            <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m5 13 4 4L19 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <p class="mt-3 text-[10.5px] font-bold uppercase tracking-[0.16em] text-emerald-600">Booking confirmed</p>
+          <h2 class="mt-1 font-display text-2xl font-semibold">You're in.</h2>
+          <p class="mt-1.5 text-[12.5px] text-ink/50">SQLite just wrote your booking, updated seat status, and logged the trigger.</p>
+        </div>
+
+        <div class="mt-5 space-y-2 rounded-xl border border-black/[0.07] bg-black/[0.015] p-3.5 text-[12.5px]">
+          <div class="flex items-center justify-between"><span class="text-ink/45">Booking</span><span id="successBookingId" class="font-semibold tabular-nums">—</span></div>
+          <div class="flex items-start justify-between gap-3"><span class="text-ink/45">Seats</span><span id="successSeats" class="text-right font-semibold">—</span></div>
+          <div class="flex items-center justify-between"><span class="text-ink/45">Total paid</span><span id="successTotal" class="font-semibold tabular-nums">—</span></div>
+        </div>
+
+        <a href="/bookings" class="btn-primary mt-4 w-full py-2.5">View my bookings</a>
+        <div class="mt-2 grid grid-cols-2 gap-2">
+          <button type="button" id="successBookMore" class="btn-secondary btn-sm">Book more</button>
+          <a href="/audit" class="btn-secondary btn-sm">Audit log</a>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/event.js') }}"></script>
+{% endblock %}

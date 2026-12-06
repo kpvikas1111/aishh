@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+
+{% block title %}Page not found · SeatSync{% endblock %}
+
+{% block content %}
+<div class="fade-up mx-auto flex max-w-lg flex-col items-center py-16 text-center">
+  <p class="font-display text-[84px] font-semibold leading-none tracking-tight text-ink/10">404</p>
+  <h1 class="-mt-4 font-display text-2xl font-semibold tracking-tight">This row doesn't exist</h1>
+  <p class="mt-2 text-sm leading-relaxed text-ink/50">
+    The page or record you asked for isn't in the database. It may have been deleted.
+  </p>
+  <div class="mt-6 flex gap-2">
+    <a href="{{ '/' if current_user else '/login' }}" class="btn-primary btn-sm">Go home</a>
+    {% if current_user and current_user.role == 'admin' %}
+    <a href="/admin" class="btn-secondary btn-sm">Admin console</a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

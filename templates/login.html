@@ -1,0 +1,135 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<section class="fade-up grid overflow-hidden rounded-[28px] border border-black/[0.07] bg-white shadow-lift lg:grid-cols-[1.02fr_1fr]">
+  <aside class="relative hidden flex-col justify-between overflow-hidden bg-ink p-10 text-white lg:flex xl:p-12">
+    <div class="auth-orb auth-orb-a" aria-hidden="true"></div>
+    <div class="auth-orb auth-orb-b" aria-hidden="true"></div>
+
+    <div class="relative">
+      <span class="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-white/70">
+        <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+        DBMS mini project
+      </span>
+    </div>
+
+    <div class="relative mt-16 max-w-md">
+      <h1 class="font-display text-[34px] font-semibold leading-[1.12] tracking-tight xl:text-[42px]">
+        Every seat.<br>Every trigger.<br><span class="text-indigo-300">Live from SQLite.</span>
+      </h1>
+      <p class="mt-5 text-[15px] leading-relaxed text-white/60">
+        Book seats, watch triggers fire, and see audit rows appear the moment
+        the database changes — even when that change comes from the SQLite CLI.
+      </p>
+
+      <ul class="mt-8 space-y-3.5 text-[13.5px] text-white/70">
+        <li class="flex items-start gap-3">
+          <span class="mt-0.5 grid h-5 w-5 flex-none place-items-center rounded-full bg-emerald-400/15 text-emerald-300">
+            <svg viewBox="0 0 24 24" class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 13 4 4L19 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          Six SQLite triggers guarding seat integrity
+        </li>
+        <li class="flex items-start gap-3">
+          <span class="mt-0.5 grid h-5 w-5 flex-none place-items-center rounded-full bg-emerald-400/15 text-emerald-300">
+            <svg viewBox="0 0 24 24" class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 13 4 4L19 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          Transactions and foreign-key protection in the demo
+        </li>
+        <li class="flex items-start gap-3">
+          <span class="mt-0.5 grid h-5 w-5 flex-none place-items-center rounded-full bg-emerald-400/15 text-emerald-300">
+            <svg viewBox="0 0 24 24" class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 13 4 4L19 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          Refresh-from-DB and 5-second live polling
+        </li>
+      </ul>
+    </div>
+
+    <div class="relative mt-14">
+      <div class="mb-2.5 flex items-center justify-between text-[9px] font-semibold uppercase tracking-[0.22em] text-white/35">
+        <span>Stage</span>
+        <span>Row A preview</span>
+      </div>
+      <div class="inline-flex flex-col gap-1.5 rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+        {% for row in ['A', 'B', 'C'] %}
+        <div class="flex items-center gap-1.5">
+          <span class="w-3 text-center text-[8px] font-semibold text-white/30">{{ row }}</span>
+          {% for n in range(1, 9) %}
+          <span class="h-4 w-4 rounded-[4px] {% if row == 'A' and n == 3 %}bg-indigo-400{% elif row == 'A' and n == 4 %}bg-indigo-400/60{% elif row == 'B' and n == 6 %}bg-white/25{% else %}bg-white/[0.08]{% endif %}"></span>
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </aside>
+
+  <div class="flex flex-col justify-center p-6 sm:p-10 xl:p-14">
+    <div class="mx-auto w-full max-w-[400px]">
+      <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">Welcome back</p>
+      <h2 class="mt-2 font-display text-[30px] font-semibold tracking-tight">Sign in to SeatSync</h2>
+      <p class="mt-2 text-sm leading-relaxed text-ink/55">
+        Pick up where you left off — your seat map is reading straight from the database.
+      </p>
+
+      {% if request.args.get('registered') %}
+      <div class="mt-6 flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-[13px] text-emerald-800">
+        <svg viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 flex-none" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 13 4 4L19 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Account created successfully. Sign in to continue.
+      </div>
+      {% endif %}
+
+      <form id="loginForm" class="mt-6 space-y-4" data-next="{{ next_url }}" novalidate>
+        <div>
+          <label class="field-label" for="loginEmail">Email address</label>
+          <input id="loginEmail" name="email" type="email" class="field" placeholder="you@example.com" autocomplete="email" required>
+        </div>
+        <div>
+          <label class="field-label" for="loginPassword">Password</label>
+          <input id="loginPassword" name="password" type="password" class="field" placeholder="••••••••" autocomplete="current-password" required>
+        </div>
+
+        <div id="formError" class="hidden items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-[13px] text-rose-700" role="alert"></div>
+
+        <button type="submit" id="loginSubmit" class="btn-primary w-full py-3">
+          <span class="btn-label">Sign in</span>
+          <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </form>
+
+      <p class="mt-5 text-center text-[13px] text-ink/55">
+        New here?
+        <a href="/register" class="font-semibold text-ink underline decoration-accent/40 underline-offset-4 hover:text-accent">Create an account</a>
+      </p>
+
+      <div class="mt-8 rounded-2xl border border-dashed border-black/10 bg-black/[0.015] p-4">
+        <p class="text-[10px] font-bold uppercase tracking-[0.16em] text-ink/40">Demo accounts</p>
+        <div class="mt-3 grid gap-2">
+          <button type="button" class="demo-account" data-email="admin@example.com" data-password="admin123">
+            <span class="grid h-8 w-8 place-items-center rounded-lg bg-ink text-white">
+              <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 4 7v5c0 5 3.4 8.2 8 9 4.6-.8 8-4 8-9V7l-8-4Z" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <span class="min-w-0 flex-1 text-left">
+              <span class="block text-[12.5px] font-semibold">Admin demo</span>
+              <span class="block truncate text-[11px] text-ink/45">admin@example.com · admin123</span>
+            </span>
+            <span class="text-[10.5px] font-semibold uppercase tracking-wider text-accent">Fill</span>
+          </button>
+          <button type="button" class="demo-account" data-email="user@example.com" data-password="user123">
+            <span class="grid h-8 w-8 place-items-center rounded-lg bg-accent-soft text-accent">
+              <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.2"/><path d="M5 20c.8-3.4 3.4-5 7-5s6.2 1.6 7 5" stroke-linecap="round"/></svg>
+            </span>
+            <span class="min-w-0 flex-1 text-left">
+              <span class="block text-[12.5px] font-semibold">User demo</span>
+              <span class="block truncate text-[11px] text-ink/45">user@example.com · user123</span>
+            </span>
+            <span class="text-[10.5px] font-semibold uppercase tracking-wider text-accent">Fill</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/auth.js') }}"></script>
+{% endblock %}

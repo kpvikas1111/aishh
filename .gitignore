@@ -1,0 +1,15 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Runtime artifacts
+sql.log
+sql.log.1
+sql.log.*
+.env
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/

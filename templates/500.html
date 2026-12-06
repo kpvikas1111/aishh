@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+
+{% block title %}Server error · SeatSync{% endblock %}
+
+{% block content %}
+<div class="fade-up mx-auto flex max-w-lg flex-col items-center py-16 text-center">
+  <p class="font-display text-[84px] font-semibold leading-none tracking-tight text-ink/10">500</p>
+  <h1 class="-mt-4 font-display text-2xl font-semibold tracking-tight">The database blinked</h1>
+  <p class="mt-2 text-sm leading-relaxed text-ink/50">
+    Something went wrong while handling that request. Check the server terminal for the traceback, then try again.
+  </p>
+  <a href="{{ '/' if current_user else '/login' }}" class="btn-primary btn-sm mt-6">Go home</a>
+</div>
+{% endblock %}

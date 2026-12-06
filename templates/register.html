@@ -1,0 +1,90 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<section class="fade-up grid overflow-hidden rounded-[28px] border border-black/[0.07] bg-white shadow-lift lg:grid-cols-[1.02fr_1fr]">
+  <aside class="relative hidden flex-col justify-between overflow-hidden bg-ink p-10 text-white lg:flex xl:p-12">
+    <div class="auth-orb auth-orb-a" aria-hidden="true"></div>
+    <div class="auth-orb auth-orb-b" aria-hidden="true"></div>
+
+    <div class="relative">
+      <span class="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-white/70">
+        <span class="h-1.5 w-1.5 rounded-full bg-indigo-400"></span>
+        Join the demo
+      </span>
+    </div>
+
+    <div class="relative mt-16 max-w-md">
+      <h1 class="font-display text-[34px] font-semibold leading-[1.12] tracking-tight xl:text-[42px]">
+        One account.<br>Every booking,<br><span class="text-indigo-300">tracked in rows.</span>
+      </h1>
+      <p class="mt-5 text-[15px] leading-relaxed text-white/60">
+        Registration writes straight into the <code class="rounded bg-white/10 px-1.5 py-0.5 text-white/80">Users</code> table
+        with a hashed password. No mock records, no local storage — just SQLite.
+      </p>
+
+      <div class="mt-9 grid grid-cols-2 gap-3">
+        <div class="rounded-2xl border border-white/10 bg-white/[0.045] p-4">
+          <div class="font-display text-xl font-semibold text-white">UNIQUE</div>
+          <p class="mt-1 text-[11.5px] leading-relaxed text-white/45">Emails are protected by a database constraint, not a JS check.</p>
+        </div>
+        <div class="rounded-2xl border border-white/10 bg-white/[0.045] p-4">
+          <div class="font-display text-xl font-semibold text-white">scrypt</div>
+          <p class="mt-1 text-[11.5px] leading-relaxed text-white/45">Passwords hashed with Werkzeug before they touch the disk.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="relative mt-14 flex items-center gap-2.5 text-[11px] text-white/40">
+      <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round"/></svg>
+      Users → Bookings → Booking_Details, all joined in SQL.
+    </div>
+  </aside>
+
+  <div class="flex flex-col justify-center p-6 sm:p-10 xl:p-14">
+    <div class="mx-auto w-full max-w-[400px]">
+      <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">Create account</p>
+      <h2 class="mt-2 font-display text-[30px] font-semibold tracking-tight">Start booking seats</h2>
+      <p class="mt-2 text-sm leading-relaxed text-ink/55">
+        Takes about ten seconds. You'll get your own booking history and seat selection.
+      </p>
+
+      <form id="registerForm" class="mt-7 space-y-4" novalidate>
+        <div>
+          <label class="field-label" for="registerName">Full name</label>
+          <input id="registerName" name="name" type="text" class="field" placeholder="Ada Lovelace" autocomplete="name" required>
+        </div>
+        <div>
+          <label class="field-label" for="registerEmail">Email address</label>
+          <input id="registerEmail" name="email" type="email" class="field" placeholder="you@example.com" autocomplete="email" required>
+        </div>
+        <div>
+          <label class="field-label" for="registerPassword">Password</label>
+          <input id="registerPassword" name="password" type="password" class="field" placeholder="At least 6 characters" autocomplete="new-password" minlength="6" required>
+          <p class="mt-1.5 text-[11px] text-ink/40">Minimum 6 characters · hashed with Werkzeug</p>
+        </div>
+
+        <div id="formError" class="hidden items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-[13px] text-rose-700" role="alert"></div>
+
+        <button type="submit" id="registerSubmit" class="btn-primary w-full py-3">
+          <span class="btn-label">Create account</span>
+          <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </form>
+
+      <p class="mt-5 text-center text-[13px] text-ink/55">
+        Already have an account?
+        <a href="/login" class="font-semibold text-ink underline decoration-accent/40 underline-offset-4 hover:text-accent">Sign in</a>
+      </p>
+
+      <div class="mt-8 flex items-start gap-2.5 rounded-2xl border border-black/[0.07] bg-black/[0.015] p-4 text-[11.5px] leading-relaxed text-ink/50">
+        <svg viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 flex-none text-ink/35" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8v.5" stroke-linecap="round"/></svg>
+        Registration always creates a <span class="font-semibold text-ink/70">user</span> account. Admin credentials are seeded by <code class="code-inline">init_db.py</code>.
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/auth.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,149 @@
+{% extends 'base.html' %}
+
+{% block title %}SQL query log · SeatSync{% endblock %}
+
+{% block content %}
+<div class="fade-up">
+  <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+    <div>
+      <p class="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-accent">
+        <span class="live-dot" id="sqlLiveDot"></span>
+        Live SQLite trace
+      </p>
+      <h1 class="mt-2 font-display text-[34px] font-semibold leading-none tracking-tight sm:text-[42px]">SQL query log</h1>
+      <p class="mt-3 max-w-2xl text-sm leading-relaxed text-ink/55">
+        Every statement the Flask app sends to SQLite — page queries, API queries,
+        and transaction control — is logged with its bound parameters and duration.
+        The six trigger definitions installed in the database are listed below;
+        what those triggers actually change is recorded in the
+        <a href="/audit" class="font-semibold text-accent underline decoration-accent/30 underline-offset-2">Live activity</a> feed.
+        The same stream is appended to <code class="code-inline">sql.log</code> on disk.
+      </p>
+    </div>
+    <div class="flex items-center gap-2">
+      <p id="sqlLastSync" class="text-[11px] tabular-nums text-ink/40">Connecting…</p>
+      <button type="button" id="sqlPauseBtn" class="btn-secondary btn-sm">
+        <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6v12M15 6v12" stroke-linecap="round"/></svg>
+        <span>Pause</span>
+      </button>
+      <button type="button" id="sqlRefreshBtn" class="btn-secondary btn-sm">
+        <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Refresh
+      </button>
+    </div>
+  </div>
+
+  <div class="mt-7 grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+    <div class="rounded-2xl border border-black/[0.07] bg-white/70 px-4 py-3.5">
+      <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink/40">Captured</p>
+      <p id="sqlStatTotal" class="mt-1 font-display text-2xl font-semibold tabular-nums">—</p>
+      <p class="mt-0.5 text-[10.5px] text-ink/40">statements this run</p>
+    </div>
+    <div class="rounded-2xl border border-black/[0.07] bg-white/70 px-4 py-3.5">
+      <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink/40">In buffer</p>
+      <p id="sqlStatBuffer" class="mt-1 font-display text-2xl font-semibold tabular-nums">—</p>
+      <p class="mt-0.5 text-[10.5px] text-ink/40">kept in memory for UI</p>
+    </div>
+    <div class="rounded-2xl border border-black/[0.07] bg-white/70 px-4 py-3.5">
+      <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink/40">Tracing</p>
+      <p id="sqlStatEnabled" class="mt-1 font-display text-2xl font-semibold tabular-nums">—</p>
+      <p class="mt-0.5 text-[10.5px] text-ink/40">connection wrapper</p>
+    </div>
+    <div class="min-w-0 rounded-2xl border border-black/[0.07] bg-white/70 px-4 py-3.5">
+      <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink/40">Log file</p>
+      <p id="sqlStatFile" class="mt-1 truncate font-mono text-[11.5px] font-semibold text-ink/70" title="SQL_LOG_FILE">—</p>
+      <p class="mt-0.5 text-[10.5px] text-ink/40">also echoed to terminal</p>
+    </div>
+  </div>
+
+  <div class="mt-5 flex flex-col gap-3 rounded-2xl border border-black/[0.07] bg-white/75 p-3 shadow-card sm:flex-row sm:items-center">
+    <div class="relative flex-1">
+      <svg viewBox="0 0 24 24" class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink/30" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2" stroke-linecap="round"/></svg>
+      <input id="sqlFilter" type="search" class="field pl-10" placeholder="Filter statements, sources, or tables…" autocomplete="off" aria-label="Filter SQL statements">
+    </div>
+    <div class="flex items-center gap-2">
+      <button type="button" id="sqlClearBtn" class="btn-secondary btn-sm">Clear view</button>
+      <span class="hidden items-center gap-1.5 rounded-xl bg-ink px-3 py-2 font-mono text-[10.5px] text-emerald-200 sm:flex">
+        <span class="select-none text-white/30">$</span>
+        <span>tail -f sql.log</span>
+      </span>
+    </div>
+  </div>
+
+  <section class="mt-4 overflow-hidden rounded-[22px] border border-black/[0.07] bg-white/88 shadow-card">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] px-5 py-4 sm:px-6">
+      <div class="flex items-center gap-2.5">
+        <span class="live-dot"></span>
+        <h2 class="font-display text-[15px] font-semibold">Statement stream</h2>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="sqlVisibleCount" class="chip">0 shown</span>
+        <span class="chip">newest first</span>
+      </div>
+    </div>
+
+    <div class="overflow-x-auto nice-scroll">
+      <table class="w-full min-w-[760px] text-left text-[12.5px]">
+        <thead>
+          <tr class="border-b border-black/[0.06] text-[10px] font-bold uppercase tracking-[0.12em] text-ink/40">
+            <th class="w-16 px-5 py-3 font-bold sm:px-6">#</th>
+            <th class="w-28 px-3 py-3 font-bold">Time</th>
+            <th class="w-44 px-3 py-3 font-bold">Source</th>
+            <th class="w-20 px-3 py-3 font-bold">Type</th>
+            <th class="px-5 py-3 font-bold sm:px-6">Statement</th>
+          </tr>
+        </thead>
+        <tbody id="sqlLogRows" class="divide-y divide-black/[0.05]"></tbody>
+      </table>
+    </div>
+
+    <div id="sqlLogEmpty" class="px-6 py-16 text-center">
+      <div class="mx-auto grid h-12 w-12 place-items-center rounded-xl bg-black/[0.04] text-ink/35">
+        <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m8 5-5 7 5 7M16 5l5 7-5 7M13 4l-2 16" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <h2 id="sqlEmptyTitle" class="mt-3 font-display text-lg font-semibold">Waiting for statements</h2>
+      <p id="sqlEmptyText" class="mx-auto mt-1 max-w-sm text-[12.5px] leading-relaxed text-ink/45">
+        Load the dashboard, change a seat, or make a booking — every query will stream in here within two seconds.
+      </p>
+    </div>
+  </section>
+
+  <div class="mt-6 grid gap-4 lg:grid-cols-2">
+    <div class="min-w-0 rounded-[20px] border border-black/[0.07] bg-white/65 p-5">
+      <h3 class="font-display text-[14px] font-semibold">What gets logged</h3>
+      <ul class="mt-3 space-y-2.5 text-[12px] leading-relaxed text-ink/55">
+        <li class="flex gap-2.5"><span class="mt-1.5 h-1.5 w-1.5 flex-none rounded-full bg-sky-500"></span><span><span class="font-semibold text-ink/70">Reads</span> — every <code class="code-inline">SELECT</code>, including the session user lookup on each request.</span></li>
+        <li class="flex gap-2.5"><span class="mt-1.5 h-1.5 w-1.5 flex-none rounded-full bg-amber-500"></span><span><span class="font-semibold text-ink/70">Writes</span> — <code class="code-inline">INSERT</code>, <code class="code-inline">UPDATE</code>, <code class="code-inline">DELETE</code> from the API, with their bound parameters.</span></li>
+        <li class="flex gap-2.5"><span class="mt-1.5 h-1.5 w-1.5 flex-none rounded-full bg-violet-500"></span><span><span class="font-semibold text-ink/70">Transactions</span> — <code class="code-inline">BEGIN IMMEDIATE</code>, <code class="code-inline">COMMIT</code>, and <code class="code-inline">ROLLBACK</code>.</span></li>
+      </ul>
+    </div>
+
+    <div class="min-w-0 rounded-[20px] border border-black/[0.07] bg-white/65 p-5">
+      <h3 class="font-display text-[14px] font-semibold">Try it from the SQLite CLI</h3>
+      <div class="mt-3 flex items-center gap-2 rounded-xl bg-ink px-3.5 py-3 font-mono text-[11px] text-emerald-200">
+        <span class="select-none text-white/30">$</span>
+        <code class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap">sqlite3 database.db "UPDATE Seats SET status='reserved' WHERE seat_id=1;"</code>
+      </div>
+      <p class="mt-2.5 text-[11px] leading-relaxed text-ink/40">
+        Statements issued by an external CLI are not seen by the Flask process, but its HTTP queries are.
+        Use the dashboard's 5-second poll to watch freshness, and this page to see the exact SQL the API runs.
+      </p>
+    </div>
+  </div>
+
+  <section class="mt-4 overflow-hidden rounded-[22px] border border-black/[0.07] bg-white/88 shadow-card">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] px-5 py-4 sm:px-6">
+      <div>
+        <h2 class="font-display text-[15px] font-semibold">Triggers installed in SQLite</h2>
+        <p class="mt-0.5 text-[11px] text-ink/40">Read from <code class="code-inline">sqlite_master</code> — SQLite runs these inside the engine, so the log records the statement that set them off.</p>
+      </div>
+      <span id="sqlTriggerCount" class="chip">—</span>
+    </div>
+    <div id="sqlTriggers" class="divide-y divide-black/[0.05]"></div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/sql_log.js') }}"></script>
+{% endblock %}

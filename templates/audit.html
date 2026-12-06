@@ -1,0 +1,116 @@
+{% extends 'base.html' %}
+
+{% block title %}Live activity · SeatSync{% endblock %}
+
+{% block content %}
+<div class="fade-up">
+  <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+    <div>
+      <p class="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-accent">
+        <span class="live-dot" id="auditLiveDot"></span>
+        Live trigger activity
+      </p>
+      <h1 class="mt-2 font-display text-[34px] font-semibold leading-none tracking-tight sm:text-[42px]">Audit log</h1>
+      <p class="mt-3 max-w-2xl text-sm leading-relaxed text-ink/55">
+        Rows below are written by SQLite triggers on <code class="code-inline">Bookings</code> — never by the frontend.
+        Polls every 3 seconds, so changes made in the CLI show up too.
+      </p>
+    </div>
+    <div class="flex items-center gap-3">
+      <p id="auditLastSync" class="text-[11px] tabular-nums text-ink/40">Connecting…</p>
+      <button type="button" id="refreshAuditBtn" class="btn-secondary btn-sm">
+        <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Refresh
+      </button>
+    </div>
+  </div>
+
+  <div id="auditStats" class="mt-7 grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+    {% for _ in range(4) %}
+    <div class="rounded-2xl border border-black/[0.07] bg-white/70 px-4 py-3.5">
+      <div class="skeleton h-3 w-20"></div>
+      <div class="skeleton mt-2 h-7 w-24"></div>
+      <div class="skeleton mt-2 h-3 w-16"></div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div id="topEventCard" class="mt-4 hidden items-center justify-between gap-4 rounded-2xl border border-indigo-200/60 bg-indigo-50/60 px-4 py-3 sm:px-5">
+    <div class="flex min-w-0 items-center gap-3">
+      <span class="grid h-9 w-9 flex-none place-items-center rounded-xl bg-white text-accent shadow-sm">
+        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 21h8m-4-4v4M7 4h10v4a5 5 0 0 1-10 0V4Z"/><path d="M17 5h2a2 2 0 0 1 0 4h-1M7 5H5a2 2 0 0 0 0 4h1" stroke-linecap="round"/></svg>
+      </span>
+      <div class="min-w-0">
+        <p class="text-[9.5px] font-bold uppercase tracking-[0.14em] text-accent/70">Top grossing event</p>
+        <p id="topEventTitle" class="truncate text-[13px] font-semibold text-ink/80">—</p>
+      </div>
+    </div>
+    <div class="text-right">
+      <p id="topEventRevenue" class="font-display text-lg font-semibold tabular-nums text-ink/80">—</p>
+      <p id="topEventMeta" class="text-[10.5px] text-ink/40">—</p>
+    </div>
+  </div>
+
+  <section class="mt-6 overflow-hidden rounded-[22px] border border-black/[0.07] bg-white/88 shadow-card">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] px-5 py-4 sm:px-6">
+      <div class="flex items-center gap-2.5">
+        <span class="live-dot"></span>
+        <h2 class="font-display text-[15px] font-semibold">Latest trigger writes</h2>
+      </div>
+      <span class="chip">Audit_Log</span>
+    </div>
+
+    <div class="overflow-x-auto nice-scroll">
+      <table class="w-full min-w-[680px] text-left text-[12.5px]">
+        <thead>
+          <tr class="border-b border-black/[0.06] text-[10px] font-bold uppercase tracking-[0.12em] text-ink/40">
+            <th class="px-5 py-3 font-bold sm:px-6">When</th>
+            <th class="px-3 py-3 font-bold">Action</th>
+            <th class="px-3 py-3 font-bold">Table</th>
+            <th class="px-3 py-3 font-bold">Record</th>
+            <th class="px-5 py-3 font-bold sm:px-6">Details</th>
+          </tr>
+        </thead>
+        <tbody id="auditRows" class="divide-y divide-black/[0.05]"></tbody>
+      </table>
+    </div>
+
+    <div id="auditEmpty" class="hidden px-6 py-16 text-center">
+      <div class="mx-auto grid h-12 w-12 place-items-center rounded-xl bg-black/[0.04] text-ink/35">
+        <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5h16M4 12h16M4 19h9" stroke-linecap="round"/></svg>
+      </div>
+      <h2 class="mt-3 font-display text-lg font-semibold">No trigger activity yet</h2>
+      <p class="mx-auto mt-1 max-w-sm text-[12.5px] leading-relaxed text-ink/45">
+        Make a booking or cancel one, and the <code class="code-inline">Audit_Log</code> rows will appear here within three seconds.
+      </p>
+      <a href="/" class="btn-secondary btn-sm mt-4">Book a seat</a>
+    </div>
+  </section>
+
+  <div class="mt-6 grid gap-4 lg:grid-cols-2">
+    <div class="min-w-0 rounded-[20px] border border-black/[0.07] bg-white/65 p-5">
+      <h3 class="font-display text-[14px] font-semibold">Make a row appear</h3>
+      <ol class="mt-3 space-y-2.5 text-[12px] leading-relaxed text-ink/55">
+        <li class="flex gap-2.5"><span class="grid h-5 w-5 flex-none place-items-center rounded-full bg-accent-soft text-[10px] font-bold text-accent">1</span> Book any available seat from the dashboard.</li>
+        <li class="flex gap-2.5"><span class="grid h-5 w-5 flex-none place-items-center rounded-full bg-accent-soft text-[10px] font-bold text-accent">2</span> The <code class="code-inline">AFTER INSERT</code> trigger writes a new audit row.</li>
+        <li class="flex gap-2.5"><span class="grid h-5 w-5 flex-none place-items-center rounded-full bg-accent-soft text-[10px] font-bold text-accent">3</span> Cancel it from <span class="font-medium text-ink/70">My bookings</span>; the update trigger logs the release.</li>
+      </ol>
+    </div>
+
+    <div class="min-w-0 rounded-[20px] border border-black/[0.07] bg-white/65 p-5">
+      <h3 class="font-display text-[14px] font-semibold">From the SQLite CLI</h3>
+      <div class="mt-3 flex items-center gap-2 rounded-xl bg-ink px-3.5 py-3 font-mono text-[11px] text-emerald-200">
+        <span class="select-none text-white/30">$</span>
+        <code class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap">sqlite3 database.db "UPDATE Bookings SET status='cancelled' WHERE booking_id=1;"</code>
+      </div>
+      <p class="mt-2.5 text-[11px] leading-relaxed text-ink/40">
+        The trigger still fires — seats are released and a new audit row lands. Refresh this page to see it.
+      </p>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/audit.js') }}"></script>
+{% endblock %}
