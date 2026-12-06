@@ -8,9 +8,11 @@ with its bound parameters, source route, kind, and duration. The stream is:
   * echoed to the terminal.
 
 SQLite executes trigger bodies inside the engine, so they do not pass through
-Python's connection wrapper. The ``/sql-log`` page lists the installed trigger
-definitions (read from ``sqlite_master``) and ``Audit_Log`` records what the
-triggers actually did.
+Python's connection wrapper. Each trigger records its firing in the
+``Trigger_Log`` table (and ``app.py`` records ``RAISE(ABORT)`` refusals after
+rollback). ``sync_trigger_events`` mirrors new ``Trigger_Log`` rows to
+``sql.log`` and the terminal, and ``/api/sql-log`` merges them into the live
+timeline alongside application statements.
 
 Environment variables:
     SQL_LOG=0            disable logging (default: enabled)
@@ -20,6 +22,7 @@ Environment variables:
 """
 
 import os
+import sqlite3
 import threading
 import time
 from collections import deque
@@ -55,6 +58,13 @@ _lock = threading.Lock()
 _entries = deque(maxlen=_max_entries)
 _sequence = 0
 
+# Trigger executions live in the database (Trigger_Log), not in this process.
+# The cursor makes sure each new row is echoed to the terminal and sql.log
+# exactly once, even when several requests discover it.
+_trigger_lock = threading.Lock()
+_trigger_cursor = 0
+_trigger_cursor_ready = False
+
 
 def enabled():
     return _enabled
@@ -78,6 +88,112 @@ def entries_since(since_id=0):
     """Return captured statements newer than ``since_id`` (oldest first)."""
     with _lock:
         return [dict(entry) for entry in _entries if entry["id"] > since_id]
+
+
+def trigger_cursor():
+    """Highest Trigger_Log id already echoed to stdout/file."""
+    with _trigger_lock:
+        return _trigger_cursor
+
+
+def init_trigger_cursor(database_path):
+    """Start streaming after rows that already existed when the app booted."""
+    global _trigger_cursor, _trigger_cursor_ready
+    if not _enabled:
+        return
+    if not os.path.exists(database_path):
+        # Do not let sqlite3.connect() create an empty file before init_db runs.
+        with _trigger_lock:
+            _trigger_cursor = 0
+            _trigger_cursor_ready = True
+        return
+    try:
+        conn = sqlite3.connect(database_path, timeout=5)
+        try:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(trigger_log_id), 0) FROM Trigger_Log"
+            ).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return
+    with _trigger_lock:
+        _trigger_cursor = row[0] if row else 0
+        _trigger_cursor_ready = True
+
+
+def record_trigger_event(trigger_name, table_name, operation, record_id, details, timestamp):
+    """Append one trigger execution to sql.log and the terminal (not the buffer)."""
+    if not _enabled:
+        return
+    line = (
+        f"[{timestamp}] TRIGGER {trigger_name} ON {table_name} ({operation})"
+        + (f" | record {record_id}" if record_id is not None else "")
+        + (f" | {details}" if details else "")
+        + "\n"
+    )
+    try:
+        _rotate_if_needed()
+        with open(_log_path, "a", encoding="utf-8") as handle:
+            handle.write(line)
+    except OSError:
+        pass
+    if _echo:
+        print("[trigger] " + line, end="", flush=True)
+
+
+def sync_trigger_events(database_path):
+    """Echo new Trigger_Log rows (including CLI-triggered ones) to stdout/file."""
+    global _trigger_cursor, _trigger_cursor_ready
+
+    if not _enabled:
+        return
+    try:
+        conn = sqlite3.connect(database_path, timeout=5)
+        conn.row_factory = sqlite3.Row
+        try:
+            max_row = conn.execute(
+                "SELECT COALESCE(MAX(trigger_log_id), 0) FROM Trigger_Log"
+            ).fetchone()
+            max_id = max_row[0] if max_row else 0
+
+            with _trigger_lock:
+                if not _trigger_cursor_ready:
+                    _trigger_cursor = max_id
+                    _trigger_cursor_ready = True
+                    return
+                if max_id < _trigger_cursor:
+                    # The database was reset/recreated while the server ran.
+                    _trigger_cursor = 0
+                since = _trigger_cursor
+
+            rows = conn.execute(
+                """SELECT trigger_log_id, trigger_name, table_name, operation,
+                          record_id, details, timestamp
+                     FROM Trigger_Log
+                    WHERE trigger_log_id > ?
+                    ORDER BY trigger_log_id
+                    LIMIT 200""",
+                (since,),
+            ).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return
+
+    for row in rows:
+        with _trigger_lock:
+            if row["trigger_log_id"] <= _trigger_cursor:
+                continue
+            _trigger_cursor = row["trigger_log_id"]
+        record_trigger_event(
+            row["trigger_name"],
+            row["table_name"],
+            row["operation"],
+            row["record_id"],
+            row["details"],
+            row["timestamp"],
+        )
 
 
 def wrap(connection):

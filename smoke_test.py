@@ -186,11 +186,27 @@ def main():
         and len(sql_data.get("entries", [])) > 0,
         f"enabled={sql_data.get('enabled')} entries={len(sql_data.get('entries', []))}",
     )
+    trigger_names = {t.get("trigger_name") for t in sql_data.get("trigger_entries", [])}
+    check(
+        "SQL log endpoint returns trigger executions",
+        sql_data.get("trigger_total", 0) >= 3
+        and {"trg_mark_seat_booked", "trg_booking_audit_insert", "trg_update_event_availability"}.issubset(
+            trigger_names
+        ),
+        f"trigger_total={sql_data.get('trigger_total')} names={sorted(trigger_names)}",
+    )
     check(
         "SQL log file is written to disk",
         os.path.exists(os.environ["SQL_LOG_FILE"])
         and os.path.getsize(os.environ["SQL_LOG_FILE"]) > 0,
         os.environ["SQL_LOG_FILE"],
+    )
+    with open(os.environ["SQL_LOG_FILE"], encoding="utf-8") as log_fh:
+        log_text = log_fh.read()
+    check(
+        "SQL log file includes trigger executions",
+        "TRIGGER trg_mark_seat_booked" in log_text,
+        "missing TRIGGER entry in sql.log",
     )
     check(
         "Trace captures the session SELECT",

@@ -24,12 +24,14 @@
   const filterInput = document.getElementById("sqlFilter");
   const triggersEl = document.getElementById("sqlTriggers");
   const triggerCountEl = document.getElementById("sqlTriggerCount");
+  const triggerStatEl = document.getElementById("sqlStatTriggers");
 
   const MAX_ROWS = 300;
   const POLL_MS = 2000;
 
   const state = {
     lastId: 0,
+    triggerLastId: 0,
     paused: false,
     timer: null,
     inFlight: false,
@@ -38,10 +40,13 @@
     errorShown: false,
   };
 
+  const triggerSql = {};
+
   const KIND_STYLES = {
     read: "bg-sky-50 text-sky-700",
     write: "bg-amber-50 text-amber-700",
     tx: "bg-violet-50 text-violet-700",
+    trigger: "bg-fuchsia-50 text-fuchsia-700",
     other: "bg-black/[0.05] text-ink/60",
   };
 
@@ -74,7 +79,7 @@
         "</div>"
       : "";
     return (
-      '<tr class="audit-flash transition hover:bg-black/[0.015]" data-sql-id="' +
+      '<tr class="audit-flash transition hover:bg-black/[0.015]" data-sql-key="a-' +
       entry.id +
       '">' +
       '<td class="px-5 py-2.5 align-top text-[11px] font-semibold tabular-nums text-ink/35 sm:px-6">' +
@@ -106,8 +111,86 @@
 
   let triggersRendered = false;
 
+  function triggerRowMarkup(entry) {
+    const sql = triggerSql[entry.trigger_name] || "";
+    const details = entry.details
+      ? '<div class="mt-1 text-[11px] leading-relaxed text-ink/60">' +
+        UI.escapeHtml(entry.details) +
+        "</div>"
+      : "";
+    const sqlBlock = sql
+      ? '<details class="mt-1.5">' +
+        '<summary class="cursor-pointer text-[10px] font-semibold uppercase tracking-[0.06em] text-fuchsia-700">view trigger SQL</summary>' +
+        '<pre class="sql-stmt mt-1 max-h-64 overflow-auto rounded-lg bg-black/[0.035] p-2.5 text-[10.5px] text-ink/60">' +
+        highlight(sql) +
+        "</pre></details>"
+      : "";
+    const record =
+      entry.record_id != null
+        ? '<span class="text-[11px] text-ink/35">record ' +
+          UI.escapeHtml(entry.record_id) +
+          "</span>"
+        : "";
+    const time = String(entry.timestamp || "").split(" ")[1] || "";
+    return (
+      '<tr class="audit-flash transition hover:bg-fuchsia-50/40" data-sql-key="t-' +
+      entry.trigger_log_id +
+      '">' +
+      '<td class="px-5 py-2.5 align-top text-[11px] font-semibold tabular-nums text-fuchsia-600/70 sm:px-6">T' +
+      entry.trigger_log_id +
+      "</td>" +
+      '<td class="whitespace-nowrap px-3 py-2.5 align-top text-[11px] tabular-nums text-ink/50">' +
+      UI.escapeHtml(time) +
+      "</td>" +
+      '<td class="px-3 py-2.5 align-top text-[11px] text-ink/55"><span class="block max-w-[160px] truncate font-mono text-[10.5px]" title="' +
+      UI.escapeHtml(entry.trigger_name) +
+      '">' +
+      UI.escapeHtml(entry.trigger_name) +
+      "</span></td>" +
+      '<td class="px-3 py-2.5 align-top"><span class="inline-flex rounded-md px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.06em] ' +
+      KIND_STYLES.trigger +
+      '">trigger</span></td>' +
+      '<td class="px-5 py-2.5 align-top sm:px-6">' +
+      '<div class="flex flex-wrap items-center gap-1.5">' +
+      '<span class="chip">' +
+      UI.escapeHtml(entry.operation) +
+      "</span>" +
+      '<span class="text-[11px] text-ink/40">ON</span>' +
+      '<span class="font-mono text-[11px] font-semibold text-ink/65">' +
+      UI.escapeHtml(entry.table_name) +
+      "</span>" +
+      record +
+      "</div>" +
+      details +
+      sqlBlock +
+      "</td>" +
+      "</tr>"
+    );
+  }
+
+  function sortValue(value, fraction) {
+    const match =
+      /(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?/.exec(
+        String(value || "")
+      );
+    if (!match) return 0;
+    const ms = Date.UTC(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3]),
+      Number(match[4]),
+      Number(match[5]),
+      Number(match[6]),
+      Number((match[7] || "0").padEnd(3, "0"))
+    );
+    return ms + (fraction || 0);
+  }
+
   function renderTriggers(triggers) {
-    if (!triggersEl || !Array.isArray(triggers) || !triggers.length) return;
+    if (!Array.isArray(triggers) || !triggers.length) return;
+    triggers.forEach((trigger) => {
+      triggerSql[trigger.name] = trigger.sql || "";
+    });
     if (triggerCountEl) {
       triggerCountEl.textContent = triggers.length + " installed";
     }
@@ -136,8 +219,12 @@
       .join("");
   }
 
-  function updateStats(data) {    if (typeof data.total === "number" && totalEl) {
+  function updateStats(data) {
+    if (typeof data.total === "number" && totalEl) {
       totalEl.textContent = data.total.toLocaleString("en-IN");
+    }
+    if (typeof data.trigger_total === "number" && triggerStatEl) {
+      triggerStatEl.textContent = data.trigger_total.toLocaleString("en-IN");
     }
     if (typeof data.buffer_size === "number" && bufferEl) {
       bufferEl.textContent = String(data.buffer_size);
@@ -187,26 +274,59 @@
     refreshEmptyState();
   }
 
-  function addEntries(entries) {
-    if (!entries.length) return;
+  function entryTimestamp(entry) {
+    const datePart = String(entry.timestamp || "").split(" ")[0];
+    if (datePart && entry.time) {
+      return datePart + " " + entry.time;
+    }
+    return entry.timestamp;
+  }
+
+  function addTimeline(entries, triggerEntries) {
+    const items = [];
+
+    entries.forEach((entry) => {
+      items.push({
+        sort: sortValue(entryTimestamp(entry)),
+        order: Number(entry.id) || 0,
+        markup: rowMarkup(entry),
+      });
+    });
+
+    triggerEntries.forEach((entry) => {
+      items.push({
+        sort: sortValue(entry.timestamp),
+        order: Number(entry.trigger_log_id) || 0,
+        markup: triggerRowMarkup(entry),
+      });
+    });
+
+    if (!items.length) return;
     state.cleared = false;
 
     // Newest first, exactly how an operator wants to read a live trace.
-    const markup = entries
-      .slice()
-      .reverse()
-      .map(rowMarkup)
-      .join("");
-    rows.insertAdjacentHTML("afterbegin", markup);
+    items.sort((left, right) => right.sort - left.sort || right.order - left.order);
+    rows.insertAdjacentHTML(
+      "afterbegin",
+      items.map((item) => item.markup).join("")
+    );
 
     while (rows.children.length > MAX_ROWS) {
       rows.lastElementChild.remove();
     }
 
-    state.lastId = Math.max(
-      state.lastId,
-      ...entries.map((entry) => Number(entry.id) || 0)
-    );
+    if (entries.length) {
+      state.lastId = Math.max(
+        state.lastId,
+        ...entries.map((entry) => Number(entry.id) || 0)
+      );
+    }
+    if (triggerEntries.length) {
+      state.triggerLastId = Math.max(
+        state.triggerLastId,
+        ...triggerEntries.map((entry) => Number(entry.trigger_log_id) || 0)
+      );
+    }
     applyFilter();
   }
 
@@ -219,10 +339,22 @@
     state.inFlight = true;
     if (refreshBtn) UI.flashButton(refreshBtn);
     try {
-      const data = await API.get("/api/sql-log?since=" + state.lastId);
+      const data = await API.get(
+        "/api/sql-log?since=" +
+          state.lastId +
+          "&trigger_since=" +
+          state.triggerLastId
+      );
       updateStats(data);
       renderTriggers(data.triggers);
-      addEntries(data.entries || []);
+      if (
+        typeof data.trigger_total === "number" &&
+        data.trigger_total < state.triggerLastId
+      ) {
+        // Database was reset while this page stayed open.
+        state.triggerLastId = 0;
+      }
+      addTimeline(data.entries || [], data.trigger_entries || []);
       setLive(true);
       state.errorShown = false;
       if (lastSync) {

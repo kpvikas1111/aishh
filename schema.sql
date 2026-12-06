@@ -79,6 +79,20 @@ CREATE TABLE IF NOT EXISTS Audit_Log (
     timestamp  TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Every trigger execution writes one row here. The application's SQL-log page
+-- merges these with the statements it sends, so trigger activity is visible
+-- even when the change came from the sqlite3 CLI.
+CREATE TABLE IF NOT EXISTS Trigger_Log (
+    trigger_log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    trigger_name   TEXT    NOT NULL,
+    table_name     TEXT    NOT NULL,
+    operation      TEXT    NOT NULL,
+    record_id      INTEGER,
+    details        TEXT,
+    timestamp      TEXT    NOT NULL
+                           DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime'))
+);
+
 -- ----------------------------------------------------------------------------
 -- Indexes (FK child columns are not auto-indexed by SQLite)
 -- ----------------------------------------------------------------------------
@@ -88,6 +102,7 @@ CREATE INDEX IF NOT EXISTS idx_bookings_user       ON Bookings(user_id);
 CREATE INDEX IF NOT EXISTS idx_bookings_event      ON Bookings(event_id);
 CREATE INDEX IF NOT EXISTS idx_details_seat        ON Booking_Details(seat_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_timestamp ON Audit_Log(timestamp);
+CREATE INDEX IF NOT EXISTS idx_trigger_log_time     ON Trigger_Log(timestamp);
 
 -- ============================================================================
 -- MANDATORY TRIGGERS
@@ -111,6 +126,18 @@ CREATE TRIGGER IF NOT EXISTS trg_mark_seat_booked
 AFTER INSERT ON Booking_Details
 FOR EACH ROW
 BEGIN
+    INSERT INTO Trigger_Log (trigger_name, table_name, operation, record_id, details)
+    VALUES (
+        'trg_mark_seat_booked',
+        'Seats',
+        'UPDATE',
+        NEW.seat_id,
+        'Booking #' || NEW.booking_id || ' → seat ' ||
+        COALESCE((SELECT seat_number FROM Seats WHERE seat_id = NEW.seat_id),
+                 '#' || NEW.seat_id) ||
+        ' marked booked'
+    );
+
     UPDATE Seats
        SET status = 'booked'
      WHERE seat_id = NEW.seat_id;
@@ -122,6 +149,17 @@ AFTER UPDATE OF status ON Bookings
 FOR EACH ROW
 WHEN NEW.status = 'cancelled' AND OLD.status <> 'cancelled'
 BEGIN
+    INSERT INTO Trigger_Log (trigger_name, table_name, operation, record_id, details)
+    VALUES (
+        'trg_release_seats_on_cancel',
+        'Bookings',
+        'UPDATE',
+        NEW.booking_id,
+        'Booking #' || NEW.booking_id || ' cancelled → ' ||
+        (SELECT COUNT(*) FROM Booking_Details WHERE booking_id = NEW.booking_id) ||
+        ' seat(s) released'
+    );
+
     UPDATE Seats
        SET status = 'available'
      WHERE status = 'booked'
@@ -147,6 +185,17 @@ BEGIN
                ELSE status
            END
      WHERE event_id = NEW.event_id;
+
+    INSERT INTO Trigger_Log (trigger_name, table_name, operation, record_id, details)
+    SELECT
+        'trg_update_event_availability',
+        'Events',
+        'UPDATE',
+        event_id,
+        'Seat ' || NEW.seat_number || ' → ' || NEW.status ||
+        '; event "' || title || '" is now ' || status
+    FROM Events
+    WHERE event_id = NEW.event_id;
 END;
 
 -- 5a. Audit every new booking.
@@ -167,6 +216,15 @@ BEGIN
                  'event #' || NEW.event_id) ||
         '" — amount ' || printf('%.2f', NEW.total_amount)
     );
+
+    INSERT INTO Trigger_Log (trigger_name, table_name, operation, record_id, details)
+    VALUES (
+        'trg_booking_audit_insert',
+        'Bookings',
+        'INSERT',
+        NEW.booking_id,
+        'Audit row written for new booking #' || NEW.booking_id
+    );
 END;
 
 -- 5b. Audit every booking status change (cancellation flow).
@@ -184,5 +242,15 @@ BEGIN
         ' — ' ||
         (SELECT COUNT(*) FROM Booking_Details WHERE booking_id = NEW.booking_id) ||
         ' seat(s) released'
+    );
+
+    INSERT INTO Trigger_Log (trigger_name, table_name, operation, record_id, details)
+    VALUES (
+        'trg_booking_audit_update',
+        'Bookings',
+        'UPDATE',
+        NEW.booking_id,
+        'Audit row written: booking #' || NEW.booking_id || ' ' ||
+        OLD.status || ' → ' || NEW.status
     );
 END;

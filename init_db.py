@@ -59,6 +59,7 @@ REQUIRED_TABLES = (
     "Bookings",
     "Booking_Details",
     "Audit_Log",
+    "Trigger_Log",
 )
 
 

@@ -12,11 +12,11 @@
       </p>
       <h1 class="mt-2 font-display text-[34px] font-semibold leading-none tracking-tight sm:text-[42px]">SQL query log</h1>
       <p class="mt-3 max-w-2xl text-sm leading-relaxed text-ink/55">
-        Every statement the Flask app sends to SQLite — page queries, API queries,
-        and transaction control — is logged with its bound parameters and duration.
-        The six trigger definitions installed in the database are listed below;
-        what those triggers actually change is recorded in the
-        <a href="/audit" class="font-semibold text-accent underline decoration-accent/30 underline-offset-2">Live activity</a> feed.
+        A live timeline of everything SQLite does for SeatSync: every statement
+        the Flask app sends to SQLite — page queries, API queries, and transaction
+        control — is logged with its bound parameters and duration. The six
+        database triggers record each firing here too, including firings caused by
+        edits from the <code class="code-inline">sqlite3</code> CLI.
         The same stream is appended to <code class="code-inline">sql.log</code> on disk.
       </p>
     </div>
@@ -33,11 +33,16 @@
     </div>
   </div>
 
-  <div class="mt-7 grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+  <div class="mt-7 grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-5">
     <div class="rounded-2xl border border-black/[0.07] bg-white/70 px-4 py-3.5">
       <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink/40">Captured</p>
       <p id="sqlStatTotal" class="mt-1 font-display text-2xl font-semibold tabular-nums">—</p>
       <p class="mt-0.5 text-[10.5px] text-ink/40">statements this run</p>
+    </div>
+    <div class="rounded-2xl border border-black/[0.07] bg-white/70 px-4 py-3.5">
+      <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-fuchsia-600/70">Triggered</p>
+      <p id="sqlStatTriggers" class="mt-1 font-display text-2xl font-semibold tabular-nums text-fuchsia-700">—</p>
+      <p class="mt-0.5 text-[10.5px] text-ink/40">trigger executions</p>
     </div>
     <div class="rounded-2xl border border-black/[0.07] bg-white/70 px-4 py-3.5">
       <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink/40">In buffer</p>
@@ -59,7 +64,7 @@
   <div class="mt-5 flex flex-col gap-3 rounded-2xl border border-black/[0.07] bg-white/75 p-3 shadow-card sm:flex-row sm:items-center">
     <div class="relative flex-1">
       <svg viewBox="0 0 24 24" class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink/30" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2" stroke-linecap="round"/></svg>
-      <input id="sqlFilter" type="search" class="field pl-10" placeholder="Filter statements, sources, or tables…" autocomplete="off" aria-label="Filter SQL statements">
+      <input id="sqlFilter" type="search" class="field pl-10" placeholder="Filter statements, triggers, sources, or tables…" autocomplete="off" aria-label="Filter SQL statements and trigger executions">
     </div>
     <div class="flex items-center gap-2">
       <button type="button" id="sqlClearBtn" class="btn-secondary btn-sm">Clear view</button>
@@ -74,7 +79,7 @@
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] px-5 py-4 sm:px-6">
       <div class="flex items-center gap-2.5">
         <span class="live-dot"></span>
-        <h2 class="font-display text-[15px] font-semibold">Statement stream</h2>
+        <h2 class="font-display text-[15px] font-semibold">Statement &amp; trigger stream</h2>
       </div>
       <div class="flex items-center gap-2">
         <span id="sqlVisibleCount" class="chip">0 shown</span>
@@ -103,7 +108,7 @@
       </div>
       <h2 id="sqlEmptyTitle" class="mt-3 font-display text-lg font-semibold">Waiting for statements</h2>
       <p id="sqlEmptyText" class="mx-auto mt-1 max-w-sm text-[12.5px] leading-relaxed text-ink/45">
-        Load the dashboard, change a seat, or make a booking — every query will stream in here within two seconds.
+        Make a booking, change a seat, or edit the database — every SQL statement and trigger firing will stream in here within two seconds.
       </p>
     </div>
   </section>
@@ -115,6 +120,7 @@
         <li class="flex gap-2.5"><span class="mt-1.5 h-1.5 w-1.5 flex-none rounded-full bg-sky-500"></span><span><span class="font-semibold text-ink/70">Reads</span> — every <code class="code-inline">SELECT</code>, including the session user lookup on each request.</span></li>
         <li class="flex gap-2.5"><span class="mt-1.5 h-1.5 w-1.5 flex-none rounded-full bg-amber-500"></span><span><span class="font-semibold text-ink/70">Writes</span> — <code class="code-inline">INSERT</code>, <code class="code-inline">UPDATE</code>, <code class="code-inline">DELETE</code> from the API, with their bound parameters.</span></li>
         <li class="flex gap-2.5"><span class="mt-1.5 h-1.5 w-1.5 flex-none rounded-full bg-violet-500"></span><span><span class="font-semibold text-ink/70">Transactions</span> — <code class="code-inline">BEGIN IMMEDIATE</code>, <code class="code-inline">COMMIT</code>, and <code class="code-inline">ROLLBACK</code>.</span></li>
+        <li class="flex gap-2.5"><span class="mt-1.5 h-1.5 w-1.5 flex-none rounded-full bg-fuchsia-500"></span><span><span class="font-semibold text-ink/70">Triggers</span> — each firing of the six triggers, with the row it touched, what it changed, and the trigger SQL on demand.</span></li>
       </ul>
     </div>
 
@@ -125,8 +131,8 @@
         <code class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap">sqlite3 database.db "UPDATE Seats SET status='reserved' WHERE seat_id=1;"</code>
       </div>
       <p class="mt-2.5 text-[11px] leading-relaxed text-ink/40">
-        Statements issued by an external CLI are not seen by the Flask process, but its HTTP queries are.
-        Use the dashboard's 5-second poll to watch freshness, and this page to see the exact SQL the API runs.
+        Statements issued by an external CLI are not seen by the Flask process, but any trigger they fire is.
+        Trigger firings show up as <span class="font-semibold text-fuchsia-700">trigger</span> rows on the next poll, so a presenter can prove the database reacted live.
       </p>
     </div>
   </div>
@@ -135,7 +141,7 @@
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] px-5 py-4 sm:px-6">
       <div>
         <h2 class="font-display text-[15px] font-semibold">Triggers installed in SQLite</h2>
-        <p class="mt-0.5 text-[11px] text-ink/40">Read from <code class="code-inline">sqlite_master</code> — SQLite runs these inside the engine, so the log records the statement that set them off.</p>
+        <p class="mt-0.5 text-[11px] text-ink/40">Read from <code class="code-inline">sqlite_master</code>. Each firing appears above as a <span class="font-semibold text-fuchsia-700">trigger</span> row with its effects.</p>
       </div>
       <span id="sqlTriggerCount" class="chip">—</span>
     </div>

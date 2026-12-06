@@ -50,6 +50,9 @@ app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.json.sort_keys = False
 
+# Start the trigger stream after any rows already in the database.
+sql_log.init_trigger_cursor(DATABASE)
+
 
 class ApiError(Exception):
     """An error that should be returned to the client as JSON."""
@@ -97,6 +100,28 @@ def write_transaction(db):
 
 def row_to_dict(row):
     return dict(row) if row is not None else None
+
+
+def record_blocked_trigger(trigger_name, table_name, operation, details):
+    """Persist a trigger refusal after its transaction has rolled back.
+
+    ``RAISE(ABORT)`` rolls the trigger's own writes back, so this is recorded on
+    a fresh connection once the failed transaction is gone.
+    """
+    try:
+        conn = sqlite3.connect(DATABASE, timeout=5)
+        try:
+            conn.execute(
+                """INSERT INTO Trigger_Log
+                       (trigger_name, table_name, operation, record_id, details)
+                   VALUES (?, ?, ?, NULL, ?)""",
+                (trigger_name, table_name, operation, details),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        pass
 
 
 def parse_int(value, field):
@@ -277,6 +302,9 @@ def handle_server_error(error):
 def prevent_api_caching(response):
     if request.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store, max-age=0"
+        # Trigger_Log rows are written inside SQLite, so pick up anything new
+        # (including changes made from the sqlite3 CLI) for stdout/sql.log.
+        sql_log.sync_trigger_events(DATABASE)
     return response
 
 
@@ -831,6 +859,15 @@ def api_create_booking():
                 (seat["seat_number"] for seat in seats), key=seat_sort_key
             )
     except sqlite3.IntegrityError as error:
+        if "Seat is already occupied" in str(error):
+            record_blocked_trigger(
+                "trg_prevent_double_booking",
+                "Booking_Details",
+                "INSERT",
+                "Blocked duplicate booking for seat id(s) "
+                + ", ".join(str(seat) for seat in seat_ids)
+                + f" by {user['name']}",
+            )
         raise ApiError(f"Booking rejected by the database: {error}", 409)
 
     return (
@@ -1027,20 +1064,47 @@ def api_audit_logs():
 @login_required_api
 def api_sql_log():
     since = request.args.get("since", default=0, type=int) or 0
+    trigger_since = request.args.get("trigger_since", default=0, type=int) or 0
+    db = get_db()
     entries = sql_log.entries_since(since)
     triggers = [
         {"name": row["name"], "table": row["tbl_name"], "sql": row["sql"]}
-        for row in get_db().execute(
+        for row in db.execute(
             """SELECT name, tbl_name, sql
                  FROM sqlite_master
                 WHERE type = 'trigger'
                 ORDER BY name"""
         )
     ]
+
+    trigger_entries = []
+    trigger_total = 0
+    try:
+        trigger_entries = [
+            row_to_dict(row)
+            for row in db.execute(
+                """SELECT trigger_log_id, trigger_name, table_name, operation,
+                          record_id, details, timestamp
+                     FROM Trigger_Log
+                    WHERE trigger_log_id > ?
+                    ORDER BY trigger_log_id
+                    LIMIT 200""",
+                (trigger_since,),
+            )
+        ]
+        trigger_total = db.execute(
+            "SELECT COALESCE(MAX(trigger_log_id), 0) FROM Trigger_Log"
+        ).fetchone()[0]
+    except sqlite3.Error:
+        # Older databases created before Trigger_Log existed.
+        pass
+
     return jsonify(
         entries=entries,
+        trigger_entries=trigger_entries,
         triggers=triggers,
         total=sql_log.total(),
+        trigger_total=trigger_total,
         buffer_size=sql_log.buffer_size(),
         enabled=sql_log.enabled(),
         log_file=sql_log.log_path(),
@@ -1063,6 +1127,10 @@ DB_TABLES = {
     "Bookings": {"label": "Bookings", "order": "booking_id DESC"},
     "Booking_Details": {"label": "Booking details", "order": "detail_id"},
     "Audit_Log": {"label": "Audit log", "order": "log_id DESC"},
+    "Trigger_Log": {
+        "label": "Trigger executions",
+        "order": "trigger_log_id DESC",
+    },
 }
 
 
